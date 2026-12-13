@@ -38,24 +38,24 @@ python3 -m http.server 8000      # or: npx serve .
 
 ```
 "A boy is running"
-   │  js/text.js      tokenize → expand contractions → join known phrases
+   │  text.js         tokenize → expand contractions → join known phrases
    │                  → flag small words → guess base forms (running → run, runn, …)
    ▼
 [ boy ] [ running → run ]
-   │  js/arasaac.js   for each word try exact keyword matches (bestsearch) for each guess,
+   │  arasaac.js      for each word try exact keyword matches (bestsearch) for each guess,
    │                  then broader search; skip pictograms flagged sex/violence
    ▼
-[ 🖼 boy ] [ 🖼 run ]      js/app.js draws the cards, speech, settings, saved choices
+[ 🖼 boy ] [ 🖼 run ]      app.js draws the cards, speech, settings, saved choices
 ```
 
 | File | What's in it |
 |---|---|
 | `index.html` | Page structure |
-| `css/style.css` | Layout, sizes, Fitzgerald colours, print styles |
-| `js/text.js` | Sentence → words (pure functions, unit-tested) |
-| `js/arasaac.js` | ARASAAC API client with caching |
-| `js/app.js` | UI, speech, settings, saved picture choices |
-| `tests/text.test.mjs` | Tests for the text splitting |
+| `style.css` | Layout, sizes, Fitzgerald colours, print styles |
+| `text.js` | Sentence → words (pure functions, unit-tested) |
+| `arasaac.js` | ARASAAC API client with caching |
+| `app.js` | UI, speech, settings, saved picture choices |
+| `text.test.mjs` | Tests for the text splitting |
 
 Run the tests with Node 18 or newer:
 
