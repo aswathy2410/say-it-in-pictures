@@ -1,6 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { parseItems, understand, align, seedFor } from './worker.js';
+import worker, { parseItems, understand, align, lookUp, seedFor } from './worker.js';
+
+// Fake Wikipedia.
+const WIKI = {
+  magnet: { type: 'standard', description: 'Object that produces a magnetic field', extract: 'A magnet is a material or object that produces a magnetic field. This field is invisible.' },
+  bat: { type: 'disambiguation', description: 'Topics referred to by the same term', extract: 'Bat may refer to:' },
+};
+const wikiCalls = [];
+globalThis.fetch = async (url) => {
+  wikiCalls.push(String(url));
+  const word = decodeURIComponent(String(url).split('/').pop());
+  const page = WIKI[word];
+  return page ? new Response(JSON.stringify(page), { status: 200 }) : new Response('{}', { status: 404 });
+};
 
 // Minimal stand-ins for the Cloudflare runtime.
 const store = new Map();
@@ -26,12 +39,12 @@ test('understand: model reply with extra text is parsed', async () => {
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('Access-Control-Allow-Origin'), ORIGIN);
   const { items } = await res.json();
-  assert.deepEqual(items.map((i) => i.draw), [null, 'a boy', null, 'a child running']);
+  assert.deepEqual(items.map((i) => i.draw), ['one single red ball', 'a boy', 'a big equals sign symbol', 'a child running']);
 });
 
 test('understand: falls back when the model fails', async () => {
   const items = await understand('The cat sleeps', { AI: { run: async () => { throw new Error('down'); } } });
-  assert.deepEqual(items, [{ word: 'The', draw: null }, { word: 'cat', draw: 'cat' }, { word: 'sleeps', draw: 'a child sleeping in bed' }]);
+  assert.deepEqual(items, [{ word: 'The', draw: 'a hand pointing at one ball' }, { word: 'cat', draw: 'cat' }, { word: 'sleeps', draw: 'a child sleeping in bed' }]);
 });
 
 test('blocked words are never drawn', async () => {
@@ -67,17 +80,43 @@ test('a question is split, never answered', async () => {
   const items = await understand('What is your name?', answering);
   assert.deepEqual(items.map((i) => i.word), ['What', 'is', 'your', 'name']);
   assert.equal(items[0].draw, 'a big question mark');
-  assert.equal(items[1].draw, null);
+  assert.equal(items[1].draw, 'a big equals sign symbol');
   assert.ok(!items.some((i) => /robot/.test(i.draw || '')));
 });
 
-test('core words get pictures even when the model skips them', () => {
+test('every word gets a picture, even when the model skips them', () => {
   const skipped = [{ word: 'let', draw: null }, { word: 'us', draw: null }, { word: 'go', draw: null }, { word: 'to', draw: null }, { word: 'playground', draw: 'a playground' }];
   const items = align(['let', 'us', 'go', 'to', 'playground'], skipped);
-  assert.deepEqual(items.map((i) => i.draw), [null, 'a group of children', 'a child walking forward', null, 'a playground']);
+  assert.deepEqual(items.map((i) => i.draw), ['an open hand inviting someone in', 'a group of children', 'a child walking forward', 'a thick arrow pointing right', 'a playground']);
+  assert.ok(items.every((i) => i.draw));
 });
 
-test('grammar words stay words, and is never becomes I', () => {
-  const items = align(['It', 'is', 'going', 'to', 'rain'], []);
-  assert.deepEqual(items.map((i) => i.draw), [null, null, 'a child walking forward', null, 'rain']);
+test('small words use fixed symbols, numbers become counted balls, is never becomes I', () => {
+  const items = align(['It', 'is', 'going', 'to', 'rain', 'and', '3'], [{ word: 'is', draw: 'something odd' }]);
+  assert.deepEqual(items.map((i) => i.draw), ['a hand pointing at a ball', 'a big equals sign symbol', 'a child walking forward', 'a thick arrow pointing right', 'rain', 'a big plus sign symbol', 'three red balls in a row']);
+});
+
+test('object words are looked up online and the facts reach the language model', async () => {
+  let seen = '';
+  const env2 = { AI: { run: async (m, input) => { seen = input.messages.at(-1).content; return { response: '[{"word":"where","draw":"a big question mark"},{"word":"is","draw":null},{"word":"the","draw":null},{"word":"magnet","draw":"a red and silver horseshoe magnet picking up paper clips"}]' }; } } };
+  const items = await understand('where is the magnet', env2);
+  assert.match(seen, /Facts looked up online:\n- magnet: Object that produces a magnetic field\. A magnet is a material/);
+  assert.ok(!/- where:|- the:/.test(seen), 'core and small words are not looked up');
+  assert.equal(items.at(-1).draw, 'a red and silver horseshoe magnet picking up paper clips');
+});
+
+test('look-up skips words with many meanings and missing pages', async () => {
+  assert.equal(await lookUp('bat'), null);
+  assert.equal(await lookUp('zorbleflop'), null);
+  assert.equal((await lookUp('magnet')).word, 'magnet');
+});
+
+test('the same sentence is only worked out once', async () => {
+  let n = 0;
+  const env3 = { AI: { run: async (m) => { if (m.includes('llama')) n++; return { response: '[]' }; } } };
+  const body = JSON.stringify({ sentence: 'The   red ball' });
+  await worker.fetch(req('/understand', { method: 'POST', body }), env3, ctx);
+  const again = await worker.fetch(req('/understand', { method: 'POST', body: JSON.stringify({ sentence: 'the red ball' }) }), env3, ctx);
+  assert.equal(again.status, 200);
+  assert.equal(n, 1);
 });

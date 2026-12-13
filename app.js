@@ -70,7 +70,7 @@ async function drawAll(my) {
   if (!pics.length) { say(''); return; }
   say(`Drawing ${pics.length} picture${pics.length > 1 ? 's' : ''}…`);
   let failed = 0;
-  // Two at a time: quick on a phone without hammering the free tier.
+  // Three at a time: quick on a phone without hammering the free tier.
   const queue = [...pics];
   const worker = async () => {
     while (queue.length && my === run) {
@@ -78,7 +78,7 @@ async function drawAll(my) {
       if (!(await drawOne(it, my))) failed++;
     }
   };
-  await Promise.all([worker(), worker()]);
+  await Promise.all([worker(), worker(), worker()]);
   if (my !== run) return;
   say(failed ? `${failed} picture${failed > 1 ? 's' : ''} could not be drawn. Tap Convert to try again.` : 'Tap a picture to hear it.', failed > 0);
 }
