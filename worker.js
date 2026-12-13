@@ -121,7 +121,6 @@ async function picture(url, env, ctx, cors) {
   const result = await env.AI.run(IMAGE_MODEL, {
     prompt: STYLES[style].replace('{x}', draw),
     steps: 4,
-    seed: seedFor(`${style}|${draw}`),
   });
   const bytes = Uint8Array.from(atob(result.image), (c) => c.charCodeAt(0));
   const res = new Response(bytes, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable' } });
