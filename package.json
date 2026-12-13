@@ -1,15 +1,12 @@
 {
   "name": "say-it-in-pictures",
-  "version": "0.2.0",
-  "description": "Type a sentence and an AI model running in the browser draws each word as an AAC picture.",
+  "version": "1.0.0",
+  "description": "Type a sentence and AI draws each word as a simple picture. Installable phone app.",
   "type": "module",
   "private": true,
   "scripts": {
     "start": "python3 -m http.server 8000",
-    "test": "node --test text.test.mjs"
-  },
-  "devDependencies": {
-    "compromise": "14.21.0"
+    "test": "node --test worker.test.mjs"
   },
   "license": "MIT"
 }

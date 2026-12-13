@@ -2,65 +2,61 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Say it in pictures (AI)</title>
-  <meta name="description" content="Type a sentence and an AI model running in your browser draws each word as an AAC-style picture. For nonverbal and autistic children and visual learners.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Say it in pictures</title>
+  <meta name="description" content="Type a sentence and AI draws each word as a simple picture. For nonverbal and autistic children and visual learners.">
+  <meta name="theme-color" content="#1f5fbf">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Pictures">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="top">
-    <div class="wrap">
-      <h1>Say it in pictures</h1>
-      <p>Type a sentence. An AI model running on your computer draws each word as a picture.</p>
-    </div>
+  <header class="bar">
+    <img src="icon-192.png" alt="" width="36" height="36">
+    <h1>Say it in pictures</h1>
+    <button id="install" class="install" type="button" hidden>Install</button>
   </header>
 
-  <main class="wrap">
+  <main>
     <form id="form" class="composer" autocomplete="off">
-      <label for="text" class="sr">Sentence</label>
-      <input id="text" type="text" placeholder="A boy is running" enterkeyhint="go" spellcheck="true">
-      <button id="go" type="submit" class="primary">Convert</button>
+      <label for="text" class="sr">Type a sentence</label>
+      <textarea id="text" rows="2" maxlength="200" placeholder="Type a sentence, like: A boy is running" enterkeyhint="go"></textarea>
+      <div class="row">
+        <div class="seg" role="radiogroup" aria-label="Picture style">
+          <button type="button" role="radio" data-style="colour" aria-checked="true">Colour</button>
+          <button type="button" role="radio" data-style="line" aria-checked="false">Black &amp; white</button>
+        </div>
+        <button id="go" type="submit" class="go">Convert</button>
+      </div>
     </form>
 
-    <div class="examples">
-      <span>Try:</span>
-      <button type="button" class="chip">A boy is running</button>
-      <button type="button" class="chip">The cat sleeps on the bed</button>
-      <button type="button" class="chip">I want an apple</button>
-      <button type="button" class="chip">She is happy</button>
-    </div>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <section id="strip" class="strip" aria-label="Pictures"></section>
+    <button id="speak" type="button" class="speak" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4h4l5 4V6L7 10H3zm13.5 2A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
+      Read aloud
+    </button>
 
-    <section id="model" class="panel" hidden aria-live="polite">
-      <div id="progress" hidden>
-        <div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="bar"></div></div>
-        <p id="barText">Preparing…</p>
-      </div>
+    <section class="recent" id="recentBox" hidden>
+      <h2>Recent</h2>
+      <div id="recent"></div>
     </section>
 
-    <section id="strip" class="strip" aria-live="polite" aria-label="Pictures"></section>
-    <p id="status" class="status" role="status"></p>
-
-    <details class="how">
-      <summary>How it works</summary>
-      <ol>
-        <li><b>Understanding the sentence.</b> The open-source language library <a href="https://github.com/spencermountain/compromise">compromise</a> tags every word as a thing, an action, a describing word or a grammar word, and finds its base form (<i>running → run</i>). Grammar words like <i>is</i>, <i>the</i> and <i>to</i> stay as words.</li>
-        <li><b>Writing a prompt.</b> Each picture word becomes a short description, for example <i>"a child running"</i>, plus a fixed hidden style: flat colours, thick outlines, white background.</li>
-        <li><b>Drawing.</b> <a href="https://huggingface.co/stabilityai/sd-turbo">SD-Turbo</a>, an open image model, draws each picture in one step on your graphics card with <a href="https://onnxruntime.ai/">ONNX Runtime Web</a> and WebGPU. Nothing is sent to a server.</li>
-        <li><b>Staying consistent.</b> The same word always uses the same random seed, so <i>boy</i> looks the same every time. Pictures are saved in your browser, so repeats are instant. <b>Try another</b> picks a new version and remembers it.</li>
-      </ol>
-      <p class="small">Needs Chrome or Edge with WebGPU on a laptop or desktop. The model is about 2.4 GB and downloads once. AI pictures can be wrong; check them before using them with a child.</p>
-      <button type="button" id="forget" class="ghost">Remove the AI model from this browser</button>
-    </details>
+    <section id="iosHint" class="hint" hidden>
+      <b>Put it on your home screen:</b> in Safari, tap the Share button (the square with an arrow), then <b>Add to Home Screen</b>.
+    </section>
   </main>
 
-  <footer class="wrap foot">
-    <p>SD-Turbo © Stability AI, used under the Stability AI Non-Commercial Research Community License. ONNX version by <a href="https://huggingface.co/schmuell/sd-turbo-ort-web">schmuell</a>. Code: MIT.</p>
-  </footer>
+  <footer class="foot">Pictures are drawn by AI (FLUX.1 schnell) and can be wrong. Tap a picture to hear the word.</footer>
 
-  <script src="https://cdn.jsdelivr.net/npm/compromise@14.21.0/builds/compromise.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>
