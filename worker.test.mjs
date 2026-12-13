@@ -39,12 +39,12 @@ test('understand: model reply with extra text is parsed', async () => {
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('Access-Control-Allow-Origin'), ORIGIN);
   const { items } = await res.json();
-  assert.deepEqual(items.map((i) => i.draw), ['one single red ball', 'a boy', 'a big equals sign symbol', 'a child running']);
+  assert.deepEqual(items.map((i) => i.draw), [null, 'a boy', null, 'a child running']);
 });
 
 test('understand: falls back when the model fails', async () => {
   const items = await understand('The cat sleeps', { AI: { run: async () => { throw new Error('down'); } } });
-  assert.deepEqual(items, [{ word: 'The', draw: 'a hand pointing at one ball' }, { word: 'cat', draw: 'cat' }, { word: 'sleeps', draw: 'a child sleeping in bed' }]);
+  assert.deepEqual(items, [{ word: 'The', draw: null, type: null }, { word: 'cat', draw: 'cat', type: 'thing' }, { word: 'sleeps', draw: 'a child sleeping in bed', type: 'action' }]);
 });
 
 test('blocked words are never drawn', async () => {
@@ -58,7 +58,7 @@ test('picture: generated once, then served from cache', async () => {
   calls.length = 0;
   const a = await worker.fetch(req('/picture?draw=a%20boy&style=line'), env, ctx);
   assert.equal(a.headers.get('Content-Type'), 'image/jpeg');
-  assert.match(new TextDecoder().decode(await a.arrayBuffer()), /simple black and wh/);
+  assert.match(new TextDecoder().decode(await a.arrayBuffer()), /AAC communication sy/);
   const b = await worker.fetch(req('/picture?draw=A%20Boy&style=line'), env, ctx);
   assert.equal(b.status, 200);
   assert.equal(calls.filter((m) => m.includes('flux')).length, 1);
@@ -71,7 +71,7 @@ test('other websites are refused', async () => {
 
 test('parseItems and seeds', () => {
   assert.equal(parseItems('no json here'), null);
-  assert.deepEqual(parseItems('[{"word":"cat","draw":" a cat "}]'), [{ word: 'cat', draw: 'a cat' }]);
+  assert.deepEqual(parseItems('[{"word":"cat","draw":" a cat ","type":"thing"},{"word":"x","draw":"y","type":"weird"}]'), [{ word: 'cat', draw: 'a cat', type: 'thing' }, { word: 'x', draw: 'y', type: null }]);
   assert.equal(seedFor('x'), seedFor('x'));
 });
 
@@ -80,20 +80,19 @@ test('a question is split, never answered', async () => {
   const items = await understand('What is your name?', answering);
   assert.deepEqual(items.map((i) => i.word), ['What', 'is', 'your', 'name']);
   assert.equal(items[0].draw, 'a big question mark');
-  assert.equal(items[1].draw, 'a big equals sign symbol');
+  assert.equal(items[1].draw, null);
   assert.ok(!items.some((i) => /robot/.test(i.draw || '')));
 });
 
-test('every word gets a picture, even when the model skips them', () => {
+test('core words get pictures even when the model skips them', () => {
   const skipped = [{ word: 'let', draw: null }, { word: 'us', draw: null }, { word: 'go', draw: null }, { word: 'to', draw: null }, { word: 'playground', draw: 'a playground' }];
   const items = align(['let', 'us', 'go', 'to', 'playground'], skipped);
-  assert.deepEqual(items.map((i) => i.draw), ['an open hand inviting someone in', 'a group of children', 'a child walking forward', 'a thick arrow pointing right', 'a playground']);
-  assert.ok(items.every((i) => i.draw));
+  assert.deepEqual(items.map((i) => i.draw), [null, 'a group of children', 'a child walking forward', null, 'a playground']);
 });
 
-test('small words use fixed symbols, numbers become counted balls, is never becomes I', () => {
-  const items = align(['It', 'is', 'going', 'to', 'rain', 'and', '3'], [{ word: 'is', draw: 'something odd' }]);
-  assert.deepEqual(items.map((i) => i.draw), ['a hand pointing at a ball', 'a big equals sign symbol', 'a child walking forward', 'a thick arrow pointing right', 'rain', 'a big plus sign symbol', 'three red balls in a row']);
+test('grammar words stay words even if the model draws them; numbers become counted balls', () => {
+  const items = align(['It', 'is', 'going', 'to', 'rain', 'and', '3'], [{ word: 'It', draw: 'x' }, { word: 'is', draw: 'something odd' }]);
+  assert.deepEqual(items.map((i) => i.draw), [null, null, 'a child walking forward', null, 'rain', null, 'three red balls in a row']);
 });
 
 test('object words are looked up online and the facts reach the language model', async () => {
@@ -119,4 +118,18 @@ test('the same sentence is only worked out once', async () => {
   const again = await worker.fetch(req('/understand', { method: 'POST', body: JSON.stringify({ sentence: 'the red ball' }) }), env3, ctx);
   assert.equal(again.status, 200);
   assert.equal(n, 1);
+});
+
+test('every picture gets a Fitzgerald colour type', () => {
+  const items = align(['Where', 'is', 'my', 'happy', 'dog', 'going', 'please', '3'],
+    [{ word: 'dog', draw: 'a brown dog', type: 'thing' }]);
+  assert.deepEqual(items.map((i) => i.type), ['question', null, 'person', 'describe', 'thing', 'action', 'social', 'describe']);
+});
+
+test('drawings use the AAC symbol look', async () => {
+  let prompt = '';
+  const env4 = { AI: { run: async (m, input) => { prompt = input.prompt; return { image: btoa('x') }; } } };
+  await worker.fetch(req('/picture?draw=a%20red%20bus&style=colour'), env4, ctx);
+  assert.match(prompt, /^AAC communication symbol of a red bus\. flat 2D pictogram, bold even black outlines/);
+  assert.match(prompt, /no background scene/);
 });

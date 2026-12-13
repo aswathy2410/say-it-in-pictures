@@ -1,4 +1,4 @@
-# Say it in pictures
+# SiiP: Say it in pictures
 
 **A phone app where you type a sentence and AI draws each word as a simple picture.**
 
@@ -18,13 +18,16 @@ Phone app (GitHub Pages)                    AI backend (Cloudflare Worker, free 
                     ◀── word list ─────────
 [A] [🖼] [is] [🖼]  ── GET /picture ──────▶  FLUX.1 schnell (open model) draws
                                              "simple children's line drawing of a boy, ..."
-                    ◀── picture ───────────  same word = same seed + cached, so it always
+                    ◀── picture ───────────  each picture is cached forever, so it always
                                              looks the same and costs nothing the second time
 ```
 
-- **Two open-source AI models.** A language model decides which words can be pictured and what to draw. An image model draws them as clean line drawings, in colour or black and white.
+- **Two open-source AI models.** A language model decides which words can be pictured and what to draw. An image model draws them as clean black and white line drawings.
+- **Looks like AAC symbols.** Pictures are drawn as flat 2D pictograms with bold outlines, no background and one subject, the way AAC symbol sets look. Places are shown by their most typical object, actions by a simple child figure with motion lines, and feelings by a face.
+- **Fitzgerald colour key.** Each picture's border shows its word type, like on AAC boards: yellow for people, green for actions, blue for describing words, orange for things, pink for social words and purple for questions.
+- **Looks words up online.** Object words are looked up on Wikipedia first, so the AI knows what unusual words like *magnet* or *axolotl* mean before describing them.
 - **Grammar words stay as words.** *a, the, is, to* and similar words are shown as small word tiles, so the sentence still reads naturally.
-- **Consistent pictures.** Each description always uses the same random seed and is cached, which matters for AAC users.
+- **Consistent pictures.** Each picture is saved the first time it is drawn, so the same word always shows the same picture, which matters for AAC users.
 - **Child-safe.** Violent or adult words are never sent to the image model.
 - **Works like an app.** It installs to the home screen, opens full-screen, works offline for pictures already seen, reads words aloud when tapped, and remembers recent sentences.
 

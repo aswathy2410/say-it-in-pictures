@@ -14,20 +14,12 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } },
 };
-let style = store.get('sip:style', 'colour');
+// Pictures are always black and white line drawings.
+const style = 'line';
 let recent = store.get('sip:recent', []);
 let items = [];
 let run = 0;
 
-// ---------- style switch ----------
-const segs = document.querySelectorAll('.seg button');
-function setStyle(s) {
-  style = s;
-  store.set('sip:style', s);
-  segs.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.style === s)));
-}
-segs.forEach((b) => b.addEventListener('click', () => { setStyle(b.dataset.style); if (items.length) drawAll(++run); }));
-setStyle(style);
 
 // ---------- convert ----------
 form.addEventListener('submit', (e) => { e.preventDefault(); convert(input.value); });
@@ -38,11 +30,13 @@ async function convert(text) {
   if (!text) { input.focus(); return; }
   if (!api) { say('The app is not connected to its AI yet. Add the worker address in config.js.', true); return; }
   input.blur();
+  if (standalone && screen.orientation?.lock) screen.orientation.lock('landscape').catch(() => {});
   const my = ++run;
   go.disabled = true;
   say('Reading the sentence…');
   strip.replaceChildren();
   speakBtn.hidden = true;
+  $('key').hidden = true;
   try {
     const res = await fetch(`${api}/understand`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sentence: text }),
@@ -60,7 +54,11 @@ async function convert(text) {
   }
   remember(text);
   strip.replaceChildren(...items.map(card));
+  fit();
+  showTurnHint();
+  if (phoneLandscape()) strip.scrollIntoView({ block: 'start', behavior: 'smooth' });
   speakBtn.hidden = !items.length;
+  $('key').hidden = !items.some((i) => i.draw);
   await drawAll(my);
   go.disabled = false;
 }
@@ -96,13 +94,45 @@ function drawOne(it, my) {
 }
 
 function card(it) {
-  const c = el('button', { type: 'button', className: `card ${it.draw ? 'pic' : 'word'}` });
+  const c = el('button', { type: 'button', className: `card ${it.draw ? 'pic' : 'word'}${it.type ? ` t-${it.type}` : ''}` });
+  if (!it.draw) c.style.setProperty('--u', wordUnits(it.word));
+  c.style.setProperty('--len', Math.max(6, it.word.length));
   c.setAttribute('aria-label', it.word);
   if (it.draw) c.append(el('div', { className: 'img' }, el('div', { className: 'wait' })));
   c.append(el('div', { className: 'label', textContent: it.word }));
   c.addEventListener('click', () => speak(it.word));
   it.el = c;
   return c;
+}
+
+// ---------- fit the sentence on one line (two for long sentences) ----------
+const phoneLandscape = () => matchMedia('(orientation: landscape) and (max-height: 520px)').matches;
+// A word tile's width, in picture widths, from its length.
+const wordUnits = (w) => Math.max(0.5, Math.min(1.4, 0.095 * w.length + 0.2));
+
+function fit() {
+  if (!items.length) return;
+  const cs = getComputedStyle(strip);
+  const W = strip.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
+  const gap = parseFloat(cs.columnGap) || 10;
+  const units = items.map((i) => (i.draw ? 1 : wordUnits(i.word)));
+  const total = units.reduce((s, u) => s + u, 0);
+  const n = units.length;
+  const land = phoneLandscape();
+  const availH = Math.max(160, innerHeight - (land ? 110 : 280)); // keep the strip on screen
+  const sizeFor = (rows) => (W - gap * (Math.ceil(n / rows) - 1)) / (total / rows) * (rows > 1 ? 0.92 : 1);
+  let rows = 1;
+  let S = sizeFor(1);
+  if (S < (land ? 90 : 110)) { rows = 2; S = sizeFor(2); }     // long sentence: two rows
+  S = Math.min(S, 300, availH / rows / 1.22);                    // not taller than the screen
+  S = Math.max(S, 64);                                           // very long sentences simply wrap more
+  strip.style.setProperty('--S', `${Math.floor(S)}px`);
+}
+addEventListener('resize', () => { fit(); showTurnHint(); });
+
+function showTurnHint() {
+  const portraitPhone = matchMedia('(orientation: portrait) and (max-width: 600px)').matches;
+  $('turn').hidden = !(portraitPhone && items.length > 2);
 }
 
 // ---------- speech ----------

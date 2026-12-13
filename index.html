@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Say it in pictures</title>
+  <title>SiiP – Say it in pictures</title>
   <meta name="description" content="Type a sentence and AI draws each word as a simple picture. For nonverbal and autistic children and visual learners.">
-  <meta name="theme-color" content="#1f5fbf">
+  <meta name="theme-color" content="#000000">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Pictures">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="SiiP">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
@@ -20,7 +20,7 @@
 </head>
 <body>
   <header class="bar">
-    <img src="icon-192.png" alt="" width="36" height="36">
+    <img src="icon-192.png" alt="" width="64" height="64">
     <h1>Say it in pictures</h1>
     <button id="install" class="install" type="button" hidden>Install</button>
   </header>
@@ -30,16 +30,20 @@
       <label for="text" class="sr">Type a sentence</label>
       <textarea id="text" rows="2" maxlength="200" placeholder="Type a sentence, like: A boy is running" enterkeyhint="go"></textarea>
       <div class="row">
-        <div class="seg" role="radiogroup" aria-label="Picture style">
-          <button type="button" role="radio" data-style="colour" aria-checked="true">Colour</button>
-          <button type="button" role="radio" data-style="line" aria-checked="false">Black &amp; white</button>
-        </div>
         <button id="go" type="submit" class="go">Convert</button>
       </div>
     </form>
 
     <p id="status" class="status" role="status" aria-live="polite"></p>
+    <p id="turn" class="turn" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M3 9a9 9 0 0 1 4-6M21 15a9 9 0 0 1-4 6"/></svg>
+      Turn your phone sideways to see the sentence in one line.
+    </p>
     <section id="strip" class="strip" aria-label="Pictures"></section>
+    <ul id="key" class="key" aria-label="Colour key" hidden>
+      <li class="t-person">People</li><li class="t-action">Actions</li><li class="t-describe">Describing</li>
+      <li class="t-thing">Things</li><li class="t-social">Social</li><li class="t-question">Questions</li>
+    </ul>
     <button id="speak" type="button" class="speak" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4h4l5 4V6L7 10H3zm13.5 2A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
       Read aloud
