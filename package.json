@@ -1,0 +1,12 @@
+{
+  "name": "say-it-in-pictures",
+  "version": "0.1.0",
+  "description": "Type a sentence and see it as AAC pictograms, one picture per word.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "node --test \"tests/*.test.mjs\""
+  },
+  "license": "MIT"
+}

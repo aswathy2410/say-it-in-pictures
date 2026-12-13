@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Say it in pictures</title>
+  <meta name="description" content="Type a sentence and see it as AAC pictograms, one picture per word. Made for nonverbal and autistic children and visual learners.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <h1>Say it in pictures</h1>
+      <p>Type a sentence. Each word becomes a picture. Tap a picture to hear it.</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <form id="composer" class="composer" autocomplete="off">
+      <label for="text" class="sr">Sentence</label>
+      <input id="text" name="text" type="text" placeholder="A boy is running" enterkeyhint="go" spellcheck="true">
+      <div class="actions">
+        <button type="submit" class="primary">Show pictures</button>
+        <button type="button" id="play" class="ghost" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg> Read aloud
+        </button>
+      </div>
+    </form>
+
+    <div class="examples" aria-label="Examples">
+      <span>Try:</span>
+      <button type="button" class="chip">A boy is running</button>
+      <button type="button" class="chip">I want to eat an apple</button>
+      <button type="button" class="chip">We go to school on the bus</button>
+      <button type="button" class="chip">Time to brush teeth and go to bed</button>
+      <button type="button" class="chip">I feel happy</button>
+    </div>
+
+    <section id="strip" class="strip" aria-live="polite" aria-label="Pictures"></section>
+    <p id="status" class="status" role="status"></p>
+
+    <div class="tools-row" id="stripTools" hidden>
+      <button type="button" id="print" class="ghost">Print</button>
+      <button type="button" id="share" class="ghost">Copy link</button>
+    </div>
+
+    <details class="settings">
+      <summary>Settings</summary>
+      <div class="grid">
+        <label>Language
+          <select id="lang">
+            <option value="en">English</option>
+            <option value="sv">Svenska</option>
+            <option value="es">Español</option>
+            <option value="fr">Français</option>
+            <option value="de">Deutsch</option>
+            <option value="it">Italiano</option>
+            <option value="pt">Português</option>
+            <option value="nl">Nederlands</option>
+            <option value="pl">Polski</option>
+          </select>
+        </label>
+        <label>Picture size
+          <select id="size">
+            <option value="s">Small</option>
+            <option value="m">Medium</option>
+            <option value="l">Large</option>
+            <option value="xl">Extra large</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="small"> Show small words (a, the, is, to)</label>
+        <label class="check"><input type="checkbox" id="colours"> Colour borders by word type</label>
+        <label class="check"><input type="checkbox" id="labels"> Show words under pictures</label>
+        <label class="check"><input type="checkbox" id="upper"> CAPITAL LETTERS</label>
+      </div>
+      <ul class="legend" aria-label="Colour key">
+        <li class="t-person">People</li>
+        <li class="t-verb">Actions</li>
+        <li class="t-describe">Describing</li>
+        <li class="t-noun">Things</li>
+        <li class="t-social">Social</li>
+        <li class="t-misc">Other</li>
+      </ul>
+      <p class="hint">Wrong picture? Use <b>Another</b> to cycle through options, or <b>Change</b> to type a different search word. Your choice is remembered on this device.</p>
+      <button type="button" id="reset" class="ghost small">Forget my picture choices</button>
+    </details>
+  </main>
+
+  <footer class="wrap foot">
+    <p>Pictograms: the pictographic symbols used are the property of the Government of Aragón and have been created by Sergio Palao for <a href="https://arasaac.org">ARASAAC</a>, that distributes them under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">Creative Commons License BY-NC-SA</a>.</p>
+  </footer>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
