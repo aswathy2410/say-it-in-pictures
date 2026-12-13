@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { parseItems, understand, seedFor } from './worker.js';
+import worker, { parseItems, understand, align, seedFor } from './worker.js';
 
 // Minimal stand-ins for the Cloudflare runtime.
 const store = new Map();
@@ -31,12 +31,12 @@ test('understand: model reply with extra text is parsed', async () => {
 
 test('understand: falls back when the model fails', async () => {
   const items = await understand('The cat sleeps', { AI: { run: async () => { throw new Error('down'); } } });
-  assert.deepEqual(items, [{ word: 'The', draw: null }, { word: 'cat', draw: 'cat' }, { word: 'sleeps', draw: 'sleeps' }]);
+  assert.deepEqual(items, [{ word: 'The', draw: null }, { word: 'cat', draw: 'cat' }, { word: 'sleeps', draw: 'a child sleeping in bed' }]);
 });
 
 test('blocked words are never drawn', async () => {
   const items = await understand('he has a gun', { AI: { run: async () => ({ response: '[{"word":"gun","draw":"a gun"}]' }) } });
-  assert.equal(items[0].draw, null);
+  assert.equal(items.find((i) => i.word === 'gun').draw, null);
   const res = await worker.fetch(req('/picture?draw=a%20gun'), env, ctx);
   assert.equal(res.status, 400);
 });
@@ -60,4 +60,24 @@ test('parseItems and seeds', () => {
   assert.equal(parseItems('no json here'), null);
   assert.deepEqual(parseItems('[{"word":"cat","draw":" a cat "}]'), [{ word: 'cat', draw: 'a cat' }]);
   assert.equal(seedFor('x'), seedFor('x'));
+});
+
+test('a question is split, never answered', async () => {
+  const answering = { AI: { run: async () => ({ response: '[{"word":"My","draw":"a child pointing at themselves"},{"word":"name","draw":"a name tag"},{"word":"is","draw":null},{"word":"Claude","draw":"a robot"}]' }) } };
+  const items = await understand('What is your name?', answering);
+  assert.deepEqual(items.map((i) => i.word), ['What', 'is', 'your', 'name']);
+  assert.equal(items[0].draw, 'a big question mark');
+  assert.equal(items[1].draw, null);
+  assert.ok(!items.some((i) => /robot/.test(i.draw || '')));
+});
+
+test('core words get pictures even when the model skips them', () => {
+  const skipped = [{ word: 'let', draw: null }, { word: 'us', draw: null }, { word: 'go', draw: null }, { word: 'to', draw: null }, { word: 'playground', draw: 'a playground' }];
+  const items = align(['let', 'us', 'go', 'to', 'playground'], skipped);
+  assert.deepEqual(items.map((i) => i.draw), [null, 'a group of children', 'a child walking forward', null, 'a playground']);
+});
+
+test('grammar words stay words, and is never becomes I', () => {
+  const items = align(['It', 'is', 'going', 'to', 'rain'], []);
+  assert.deepEqual(items.map((i) => i.draw), [null, null, 'a child walking forward', null, 'rain']);
 });
