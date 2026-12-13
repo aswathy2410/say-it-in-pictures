@@ -1,110 +1,160 @@
-// app.js — the page: reads the sentence, looks up pictures, draws the strip, reads aloud.
-import { textToItems } from './text.js';
-import { findPictograms, alternatives, imageUrl } from './arasaac.js';
+// app.js — the page: sentence in, AI pictures out.
+import { sentenceToItems, seedFor } from './text.js';
+import { checkSupport, isDownloaded, loadModel, generate, deleteModel, TOTAL_MB } from './imagegen.js';
 
 const $ = (id) => document.getElementById(id);
-const form = $('composer');
+const form = $('form');
 const input = $('text');
+const go = $('go');
 const strip = $('strip');
 const status = $('status');
-const playBtn = $('play');
+const panel = $('model');
+const progress = $('progress');
+const bar = $('bar');
+const barText = $('barText');
 
-const VOICE_LANG = { en: 'en-GB', sv: 'sv-SE', es: 'es-ES', fr: 'fr-FR', de: 'de-DE', it: 'it-IT', pt: 'pt-PT', nl: 'nl-NL', pl: 'pl-PL' };
-
-// ---------- small storage helpers (storage can be missing or blocked) ----------
 const store = {
-  get(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } },
-  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* ignore */ } },
-  del(key) { try { localStorage.removeItem(key); } catch { /* ignore */ } },
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } },
 };
+const variants = store.get('sip:variants', {}); // subject -> how many times "Try another" was used
 
-const defaults = { lang: guessLang(), size: 'm', small: false, colours: true, labels: true, upper: false };
-const settings = { ...defaults, ...store.get('sip:settings', {}) };
-const picks = store.get('sip:picks', {});  // "lang:term" -> pictogram id the user chose
-const terms = store.get('sip:terms', {});  // "lang:word" -> search word the user typed instead
+let ready = false;
+let loading = null;
+let run = 0;
+const urls = [];
 
-function guessLang() {
-  const l = (navigator.language || 'en').slice(0, 2).toLowerCase();
-  return VOICE_LANG[l] ? l : 'en';
+// ---------- start-up: can this browser do it? ----------
+const support = await checkSupport();
+if (!support.ok) {
+  panel.hidden = false;
+  panel.className = 'panel warn';
+  panel.replaceChildren(
+    el('h2', { textContent: 'This browser can’t run the AI model' }),
+    el('p', { textContent: 'The pictures are drawn by an AI model that runs on your own computer using WebGPU. Please open this page in Chrome or Edge on a laptop or desktop computer.' }),
+  );
+  go.disabled = true;
+} else if (await isDownloaded()) {
+  startModel(); // already saved in this browser: start quietly
 }
 
-// ---------- settings UI ----------
-function applySettings() {
-  const b = document.body.classList;
-  ['s', 'm', 'l', 'xl'].forEach((s) => b.toggle(`size-${s}`, settings.size === s));
-  b.toggle('colours', settings.colours);
-  b.toggle('labels', settings.labels);
-  b.toggle('upper', settings.upper);
-  document.documentElement.lang = settings.lang;
-  store.set('sip:settings', settings);
-}
-
-$('lang').value = settings.lang;
-$('size').value = settings.size;
-$('small').checked = settings.small;
-$('colours').checked = settings.colours;
-$('labels').checked = settings.labels;
-$('upper').checked = settings.upper;
-applySettings();
-
-$('lang').addEventListener('change', (e) => { settings.lang = e.target.value; applySettings(); rerun(); });
-$('size').addEventListener('change', (e) => { settings.size = e.target.value; applySettings(); });
-$('small').addEventListener('change', (e) => { settings.small = e.target.checked; applySettings(); rerun(); });
-$('colours').addEventListener('change', (e) => { settings.colours = e.target.checked; applySettings(); });
-$('labels').addEventListener('change', (e) => { settings.labels = e.target.checked; applySettings(); });
-$('upper').addEventListener('change', (e) => { settings.upper = e.target.checked; applySettings(); });
-$('reset').addEventListener('click', () => {
-  for (const k of Object.keys(picks)) delete picks[k];
-  for (const k of Object.keys(terms)) delete terms[k];
-  store.del('sip:picks'); store.del('sip:terms');
-  status.textContent = 'Your picture choices were cleared.';
-  rerun();
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const text = input.value.trim();
+  if (!text || !support.ok) return;
+  if (!ready && !loading && !(await isDownloaded())) { askToDownload(text); return; }
+  convert(text);
 });
+document.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => { input.value = c.textContent; form.requestSubmit(); }));
 
-// ---------- building the strip ----------
-let items = [];
-let run = 0; // increases on every new sentence so late answers from old sentences are ignored
-
-form.addEventListener('submit', (e) => { e.preventDefault(); show(input.value); });
-document.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => { input.value = c.textContent; show(c.textContent); }));
-
-function rerun() { if (input.value.trim()) show(input.value); }
-
-async function show(text) {
-  stopReading();
-  const myRun = ++run;
-  const all = textToItems(text, settings.lang);
-  items = settings.small ? all : all.filter((i) => !i.small);
-  strip.replaceChildren(...items.map((it, i) => { it.el = cardShell(i); return it.el; }));
-  $('stripTools').hidden = items.length === 0;
-  playBtn.disabled = items.length === 0;
-  status.textContent = items.length ? '' : 'Type a sentence above to see it in pictures.';
-  updateUrl(text);
-  if (!items.length) return;
-
-  let failed = false;
-  await Promise.all(items.map(async (it, i) => {
-    try { await resolve(it); } catch { failed = true; it.options = null; }
-    if (myRun === run) drawCard(i);
-  }));
-  if (myRun !== run) return;
-  const missing = items.filter((i) => !i.options?.length).length;
-  status.textContent = failed
-    ? 'Could not reach the picture library. Check the internet connection and try again.'
-    : missing ? `${missing} word${missing > 1 ? 's' : ''} had no picture. Use Change to try another word.` : '';
+function askToDownload(text) {
+  panel.hidden = false;
+  panel.className = 'panel';
+  const yes = el('button', { type: 'button', className: 'primary', textContent: `Download AI model (${(TOTAL_MB / 1024).toFixed(1)} GB)` });
+  yes.addEventListener('click', () => convert(text));
+  panel.replaceChildren(
+    el('h2', { textContent: 'One-time download' }),
+    el('p', { textContent: 'The first time, your browser downloads the image model. It is saved on this computer, so next time the pictures start straight away. Nothing you type leaves your computer.' }),
+    yes,
+  );
 }
 
-async function resolve(it) {
-  const override = terms[`${settings.lang}:${it.key}`];
-  const found = await findPictograms(override ? [override] : it.candidates, settings.lang);
-  if (!found) { it.options = []; it.term = override || it.candidates[0]; return; }
-  it.term = found.term;
-  it.options = found.results;
-  it.expanded = false;
-  const chosen = picks[`${settings.lang}:${found.term}`];
-  let idx = chosen ? it.options.findIndex((o) => o.id === chosen) : 0;
-  if (idx < 0) { it.options.unshift({ id: chosen, type: it.options[0].type, keyword: found.term }); idx = 0; }
-  it.idx = idx;
+function startModel() {
+  if (loading) return loading;
+  panel.hidden = false;
+  panel.className = 'panel';
+  panel.replaceChildren(el('h2', { textContent: 'Getting the AI model ready…' }), progress);
+  progress.hidden = false;
+  loading = loadModel(({ stage, loadedMB, totalMB }) => {
+    const pct = Math.min(100, (loadedMB / totalMB) * 100);
+    bar.style.width = `${pct}%`;
+    bar.parentElement.setAttribute('aria-valuenow', Math.round(pct));
+    barText.textContent = stage === 'download'
+      ? `Downloading ${(loadedMB / 1024).toFixed(2)} of ${(totalMB / 1024).toFixed(1)} GB`
+      : 'Starting the model on your graphics card…';
+  }).then(() => {
+    ready = true;
+    panel.hidden = true;
+  }).catch((err) => {
+    loading = null;
+    panel.className = 'panel warn';
+    panel.replaceChildren(
+      el('h2', { textContent: 'The AI model could not start' }),
+      el('p', { textContent: `${err.message || err}. Check the internet connection and that the computer has enough free memory, then try again.` }),
+    );
+    throw err;
+  });
+  return loading;
+}
+
+// ---------- sentence -> pictures ----------
+async function convert(text) {
+  const myRun = ++run;
+  urls.splice(0).forEach((u) => URL.revokeObjectURL(u));
+  const items = sentenceToItems(text, window.nlp);
+  strip.replaceChildren(...items.map(card));
+  status.textContent = '';
+  if (!items.some((i) => i.kind === 'picture')) return;
+
+  try { await startModel(); } catch { return; }
+  if (myRun !== run) return;
+
+  const t0 = performance.now();
+  let drawn = 0;
+  for (const it of items) {
+    if (it.kind !== 'picture') continue;
+    if (myRun !== run) return;
+    await draw(it);
+    drawn++;
+  }
+  const s = ((performance.now() - t0) / 1000).toFixed(1);
+  status.textContent = `${drawn} picture${drawn === 1 ? '' : 's'} drawn on your computer in ${s} s.`;
+}
+
+async function draw(it) {
+  const pic = it.el.querySelector('.pic');
+  pic.replaceChildren(el('div', { className: 'loading', role: 'img', ariaLabel: `Drawing ${it.label}` }));
+  try {
+    const n = variants[it.subject] || 0;
+    const blob = await generate(it.prompt, seedFor(it.subject) + n * 7919);
+    const url = URL.createObjectURL(blob);
+    urls.push(url);
+    pic.replaceChildren(el('img', { src: url, alt: `${it.label}: ${it.subject}` }));
+  } catch (err) {
+    console.error(err);
+    pic.replaceChildren(el('div', { className: 'none', textContent: 'Could not draw this one' }));
+  }
+}
+
+function card(it) {
+  const c = el('figure', { className: `card ${it.kind}` });
+  if (it.kind === 'word') {
+    c.append(el('div', { className: 'word', textContent: it.label }));
+  } else {
+    const pic = el('button', { type: 'button', className: 'pic', title: `Say "${it.label}"` });
+    pic.setAttribute('aria-label', `Say ${it.label}`);
+    pic.append(el('div', { className: 'loading' }));
+    pic.addEventListener('click', () => speak(it.label));
+    const again = el('button', { type: 'button', className: 'again', textContent: 'Try another' });
+    again.addEventListener('click', async () => {
+      if (!ready) return;
+      variants[it.subject] = (variants[it.subject] || 0) + 1;
+      store.set('sip:variants', variants);
+      await draw(it);
+    });
+    c.append(pic, el('figcaption', { textContent: it.label }), again);
+  }
+  it.el = c;
+  return c;
+}
+
+function speak(text) {
+  if (!('speechSynthesis' in window)) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'en-GB';
+  u.rate = 0.85;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(u);
 }
 
 function el(tag, props = {}, ...kids) {
@@ -113,135 +163,8 @@ function el(tag, props = {}, ...kids) {
   return n;
 }
 
-function cardShell(i) {
-  const card = el('figure', { className: 'card' });
-  card.dataset.i = i;
-  card.append(el('div', { className: 'pic' }, el('div', { className: 'loading', role: 'img', ariaLabel: 'Loading' })));
-  card.append(el('figcaption', { textContent: items[i].label }));
-  if (items[i].small) card.classList.add('small-word');
-  return card;
-}
-
-function drawCard(i) {
-  const it = items[i];
-  const card = it.el;
-  const opt = it.options?.[it.idx];
-  card.className = 'card' + (it.small ? ' small-word' : '') + (opt ? ` t-${opt.type}` : '');
-
-  const pic = el('button', { type: 'button', className: 'pic', title: `Say "${it.label}"` });
-  pic.setAttribute('aria-label', `Say ${it.label}`);
-  pic.append(opt
-    ? el('img', { src: imageUrl(opt.id, 500), alt: it.label, loading: 'lazy', decoding: 'async' })
-    : el('div', { className: 'none', textContent: 'No picture found' }));
-  pic.addEventListener('click', () => speak(it.label));
-
-  const another = el('button', { type: 'button', textContent: 'Another' });
-  another.disabled = !opt;
-  another.addEventListener('click', () => nextPicture(i));
-  const change = el('button', { type: 'button', textContent: 'Change' });
-  change.addEventListener('click', () => editWord(i));
-
-  card.replaceChildren(pic, el('figcaption', { textContent: it.label }), el('div', { className: 'tools' }, another, change));
-}
-
-async function nextPicture(i) {
-  const it = items[i];
-  if (!it.expanded) {
-    const current = it.options[it.idx];
-    try {
-      const more = await alternatives(settings.lang, it.term);
-      it.options = [current, ...more.filter((o) => o.id !== current.id)];
-      it.idx = 0;
-    } catch { /* keep what we have */ }
-    it.expanded = true;
-  }
-  if (it.options.length < 2) { status.textContent = `Only one picture for "${it.label}". Use Change to search for another word.`; return; }
-  it.idx = (it.idx + 1) % it.options.length;
-  picks[`${settings.lang}:${it.term}`] = it.options[it.idx].id;
-  store.set('sip:picks', picks);
-  drawCard(i);
-}
-
-function editWord(i) {
-  const it = items[i];
-  const card = it.el;
-  const box = el('input', { type: 'text', className: 'edit', value: it.term || it.label });
-  box.setAttribute('aria-label', `Search word for ${it.label}`);
-  card.querySelector('.tools').replaceWith(box);
-  box.focus(); box.select();
-  let done = false;
-  const commit = async (save) => {
-    if (done) return; done = true;
-    const v = box.value.trim().toLowerCase();
-    if (save && v) {
-      if (v === it.candidates[0]) delete terms[`${settings.lang}:${it.key}`];
-      else terms[`${settings.lang}:${it.key}`] = v;
-      store.set('sip:terms', terms);
-      card.querySelector('.pic').replaceChildren(el('div', { className: 'loading' }));
-      try { await resolve(it); } catch { it.options = null; }
-    }
-    drawCard(i);
-    const missing = items.filter((x) => !x.options?.length).length;
-    status.textContent = missing ? `${missing} word${missing > 1 ? 's' : ''} had no picture. Use Change to try another word.` : '';
-  };
-  box.addEventListener('keydown', (e) => { if (e.key === 'Enter') commit(true); if (e.key === 'Escape') commit(false); });
-  box.addEventListener('blur', () => commit(true));
-}
-
-// ---------- speech ----------
-function speak(text) {
-  return new Promise((done) => {
-    if (!('speechSynthesis' in window)) return done();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = VOICE_LANG[settings.lang] || 'en-GB';
-    const voice = speechSynthesis.getVoices().find((v) => v.lang?.toLowerCase().startsWith(settings.lang));
-    if (voice) u.voice = voice;
-    u.rate = 0.85; // a little slower than normal
-    const timer = setTimeout(done, 4000); // some browsers never fire onend
-    u.onend = u.onerror = () => { clearTimeout(timer); done(); };
-    speechSynthesis.cancel();
-    speechSynthesis.speak(u);
-  });
-}
-
-let reading = false;
-async function readAloud() {
-  if (reading) { stopReading(); return; }
-  reading = true;
-  playBtn.lastChild.textContent = ' Stop';
-  for (const it of items) {
-    if (!reading) break;
-    it.el.classList.add('playing');
-    it.el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    await speak(it.label);
-    it.el.classList.remove('playing');
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  stopReading();
-}
-function stopReading() {
-  reading = false;
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
-  items.forEach((it) => it.el?.classList.remove('playing'));
-  playBtn.lastChild.textContent = ' Read aloud';
-}
-playBtn.addEventListener('click', readAloud);
-
-// ---------- print & share ----------
-$('print').addEventListener('click', () => window.print());
-$('share').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(location.href); status.textContent = 'Link copied. Anyone with it sees the same sentence.'; }
-  catch { status.textContent = `Copy this link: ${location.href}`; }
+$('forget').addEventListener('click', async () => {
+  await deleteModel();
+  $('forget').textContent = 'Removed. It will download again next time.';
+  $('forget').disabled = true;
 });
-
-function updateUrl(text) {
-  const u = new URL(location.href);
-  if (text.trim()) u.searchParams.set('text', text.trim()); else u.searchParams.delete('text');
-  u.searchParams.set('lang', settings.lang);
-  history.replaceState(null, '', u);
-}
-
-// ---------- start ----------
-const params = new URLSearchParams(location.search);
-if (params.get('lang') && VOICE_LANG[params.get('lang')]) { settings.lang = params.get('lang'); $('lang').value = settings.lang; applySettings(); }
-if (params.get('text')) { input.value = params.get('text'); show(input.value); }
