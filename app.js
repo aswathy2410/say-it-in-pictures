@@ -9,6 +9,9 @@ const strip = $('strip');
 const status = $('status');
 const speakBtn = $('speak');
 const api = API_URL.replace(/\/+$/, '');
+// English only: every letter must be a-z (same rule as the worker).
+const NON_ENGLISH_LETTER = /[^\P{L}A-Za-z]/u; // any letter outside a-z (å, é, ж, あ...)
+const isEnglish = (t) => !NON_ENGLISH_LETTER.test(t);
 
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
@@ -29,6 +32,7 @@ async function convert(text) {
   text = text.trim().replace(/\s+/g, ' ');
   if (!text) { input.focus(); return; }
   if (!api) { say('The app is not connected to its AI yet. Add the worker address in config.js.', true); return; }
+  if (!isEnglish(text)) { say('Please type in English, using the letters a to z.', true); input.focus(); return; }
   input.blur();
   if (standalone && screen.orientation?.lock) screen.orientation.lock('landscape').catch(() => {});
   const my = ++run;
@@ -41,15 +45,16 @@ async function convert(text) {
     const res = await fetch(`${api}/understand`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sentence: text }),
     });
+    if (res.status === 400) throw new Error('english');
     if (!res.ok) throw new Error(res.status === 429 ? 'busy' : `error ${res.status}`);
     const data = await res.json();
     if (my !== run) return;
     items = data.items || [];
   } catch (err) {
     go.disabled = false;
-    say(err.message === 'busy'
-      ? 'The free AI has done all its drawing for today. Please try again tomorrow.'
-      : 'Could not reach the AI. Check the internet connection and try again.', true);
+    say(err.message === 'busy' ? 'The free AI has done all its drawing for today. Please try again tomorrow.'
+      : err.message === 'english' ? 'Please type in English, using the letters a to z.'
+        : 'Could not reach the AI. Check the internet connection and try again.', true);
     return;
   }
   remember(text);
@@ -140,7 +145,7 @@ function speak(text) {
   return new Promise((done) => {
     if (!('speechSynthesis' in window)) return done();
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'en-GB';
+    u.lang = 'en-GB'; // English voice
     u.rate = 0.85;
     const t = setTimeout(done, 4000);
     u.onend = u.onerror = () => { clearTimeout(t); done(); };

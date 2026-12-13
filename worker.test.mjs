@@ -133,3 +133,18 @@ test('drawings use the AAC symbol look', async () => {
   assert.match(prompt, /^AAC communication symbol of a red bus\. flat 2D pictogram, bold even black outlines/);
   assert.match(prompt, /no background scene/);
 });
+
+test('English only: other alphabets and letters are refused', async () => {
+  for (const sentence of ['Pojken springer på gården', 'Где мой кот', 'café']) {
+    const res = await worker.fetch(req('/understand', { method: 'POST', body: JSON.stringify({ sentence }) }), env, ctx);
+    assert.equal(res.status, 400, sentence);
+    assert.equal((await res.json()).error, 'english-only');
+  }
+  const ok = await worker.fetch(req('/understand', { method: 'POST', body: JSON.stringify({ sentence: "Where's my dog & cat? It's 3 o'clock!" }) }), env, ctx);
+  assert.equal(ok.status, 200);
+});
+
+test('words the model marks as not English stay as word tiles', () => {
+  const items = align(['the', 'hund', 'is', 'happy'], [{ word: 'hund', draw: null }, { word: 'happy', draw: "a child's smiling face", type: 'describe' }]);
+  assert.deepEqual(items.map((i) => i.draw), [null, null, null, "a child's smiling face"]);
+});
