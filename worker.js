@@ -113,6 +113,9 @@ const EXAMPLES = [
     '[{"word":"What","draw":"a big question mark","type":"question"},{"word":"is","draw":null},{"word":"your","draw":"a child pointing forward at you","type":"person"},{"word":"name","draw":"a name tag","type":"thing"}]'],
 ];
 
+// Cloudflare's 'daily free allocation used up' and similar limits.
+export const isLimit = (err) => /4006|allocation|neurons|limit|quota|capacity|429/i.test(String(err?.message || err));
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -131,11 +134,12 @@ export default {
         const { sentence } = await request.json();
         const text = String(sentence || '').trim().replace(/\s+/g, ' ').slice(0, 200);
         if (!isEnglish(text)) return json({ error: 'english-only' }, 400, cors);
-        const key = new Request(`https://cache.say-it-in-pictures/understand-v4/${encodeURIComponent(text.toLowerCase())}`);
+        const key = new Request(`https://cache.say-it-in-pictures/understand-v5/${encodeURIComponent(text.toLowerCase())}`);
         const hit = await caches.default.match(key);
         if (hit) return withHeaders(hit, cors);
-        const res = json({ items: await understand(text, env) }, 200, { 'Cache-Control': 'public, max-age=2592000' });
-        ctx.waitUntil(caches.default.put(key, res.clone()));
+        const info = {};
+        const res = json({ items: await understand(text, env, info) }, 200, { 'Cache-Control': 'public, max-age=2592000' });
+        if (info.ok) ctx.waitUntil(caches.default.put(key, res.clone())); // keep only real AI answers
         return withHeaders(res, cors);
       }
       if (url.pathname === '/picture' && request.method === 'GET') {
@@ -143,7 +147,7 @@ export default {
       }
       return json({ ok: true, service: 'say-it-in-pictures' }, 200, cors);
     } catch (err) {
-      const busy = /limit|quota|capacity|429/i.test(String(err?.message));
+      const busy = isLimit(err);
       return json({ error: busy ? 'busy' : 'failed', detail: String(err?.message || err) }, busy ? 429 : 500, cors);
     }
   },
@@ -154,7 +158,7 @@ export default {
  * The language model suggests what to draw; its answer is lined up with the words
  * the user actually typed, so it can never add words or answer a question.
  */
-export async function understand(sentence, env) {
+export async function understand(sentence, env, info = {}) {
   const words = sentence.match(/[\p{L}\p{N}]+(?:['’][\p{L}]+)?/gu) || [];
   if (!words.length) return [];
 
@@ -172,7 +176,10 @@ export async function understand(sentence, env) {
     messages.push({ role: 'user', content: `Split: """${sentence}"""${factText}` });
     const out = await env.AI.run(TEXT_MODEL, { messages, max_tokens: 900, temperature: 0 });
     suggested = parseItems(out?.response) || [];
-  } catch { /* fall back to the word lists below */ }
+    info.ok = suggested.length > 0;
+  } catch (err) {
+    if (isLimit(err)) throw err; // out of free AI for today: tell the app instead of guessing
+  }
   return align(words, suggested).map(({ word, draw, type }) => {
     const ok = draw && !BLOCKED.test(draw) && !BLOCKED.test(word);
     return { word: word.slice(0, 40), draw: ok ? draw.slice(0, 150) : null, type: ok ? type : null };

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { parseItems, understand, align, lookUp, seedFor } from './worker.js';
+import worker, { parseItems, understand, align, lookUp, seedFor, isLimit } from './worker.js';
 
 // Fake Wikipedia.
 const WIKI = {
@@ -112,7 +112,7 @@ test('look-up skips words with many meanings and missing pages', async () => {
 
 test('the same sentence is only worked out once', async () => {
   let n = 0;
-  const env3 = { AI: { run: async (m) => { if (m.includes('llama')) n++; return { response: '[]' }; } } };
+  const env3 = { AI: { run: async (m) => { if (m.includes('llama')) n++; return { response: '[{"word":"red","draw":"a red apple"},{"word":"ball","draw":"a ball"}]' }; } } };
   const body = JSON.stringify({ sentence: 'The   red ball' });
   await worker.fetch(req('/understand', { method: 'POST', body }), env3, ctx);
   const again = await worker.fetch(req('/understand', { method: 'POST', body: JSON.stringify({ sentence: 'the red ball' }) }), env3, ctx);
@@ -147,4 +147,24 @@ test('English only: other alphabets and letters are refused', async () => {
 test('words the model marks as not English stay as word tiles', () => {
   const items = align(['the', 'hund', 'is', 'happy'], [{ word: 'hund', draw: null }, { word: 'happy', draw: "a child's smiling face", type: 'describe' }]);
   assert.deepEqual(items.map((i) => i.draw), [null, null, null, "a child's smiling face"]);
+});
+
+test('daily free limit: the app is told "busy" and nothing is saved', async () => {
+  const limited = { AI: { run: async () => { throw new Error("4006: you have used up your daily free allocation of 10,000 neurons"); } } };
+  assert.ok(isLimit(new Error('4006: you have used up your daily free allocation')));
+  const body = JSON.stringify({ sentence: 'A cow eats grass' });
+  const res = await worker.fetch(req('/understand', { method: 'POST', body }), limited, ctx);
+  assert.equal(res.status, 429);
+  assert.equal((await res.json()).error, 'busy');
+  const pic = await worker.fetch(req('/picture?draw=a%20cow&style=line'), limited, ctx);
+  assert.equal(pic.status, 429);
+});
+
+test('a backup answer (AI gave nothing usable) is not saved', async () => {
+  let n = 0;
+  const empty = { AI: { run: async () => { n++; return { response: 'sorry' }; } } };
+  const body = JSON.stringify({ sentence: 'A blue kite flies' });
+  await worker.fetch(req('/understand', { method: 'POST', body }), empty, ctx);
+  await worker.fetch(req('/understand', { method: 'POST', body }), empty, ctx);
+  assert.equal(n, 2);
 });

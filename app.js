@@ -52,7 +52,7 @@ async function convert(text) {
     items = data.items || [];
   } catch (err) {
     go.disabled = false;
-    say(err.message === 'busy' ? 'The free AI has done all its drawing for today. Please try again tomorrow.'
+    say(err.message === 'busy' ? 'The free AI has done all its drawing for today. It resets every night, so please try again tomorrow.'
       : err.message === 'english' ? 'Please type in English, using the letters a to z.'
         : 'Could not reach the AI. Check the internet connection and try again.', true);
     return;
@@ -83,7 +83,7 @@ async function drawAll(my) {
   };
   await Promise.all([worker(), worker(), worker()]);
   if (my !== run) return;
-  say(failed ? `${failed} picture${failed > 1 ? 's' : ''} could not be drawn. Tap Convert to try again.` : 'Tap a picture to hear it.', failed > 0);
+  say(failed ? `${failed} picture${failed > 1 ? 's' : ''} could not be drawn. The free AI may be used up for today. Try again later.` : 'Tap a picture to hear it.', failed > 0);
 }
 
 function drawOne(it, my) {
